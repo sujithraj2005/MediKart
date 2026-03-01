@@ -75,15 +75,20 @@ def session_management():
             session['session_id'] = secrets.token_hex(16)
         
         if 'login_time' not in session:
-            session['login_time'] = datetime.datetime.now()
+            session['login_time'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
         
         # Check session timeout (24 hours)
-        login_time = session.get('login_time')
-        if login_time and isinstance(login_time, datetime.datetime):
-            if datetime.datetime.now() - login_time > datetime.timedelta(hours=24):
-                session.clear()
-                flash("Your session has expired. Please log in again.", "warning")
-                return redirect(url_for('home'))
+        try:
+            login_time_str = session.get('login_time')
+            if login_time_str:
+                login_time = datetime.datetime.fromisoformat(login_time_str)
+                if datetime.datetime.now(datetime.timezone.utc) - login_time > datetime.timedelta(hours=24):
+                    session.clear()
+                    flash("Your session has expired. Please log in again.", "warning")
+                    return redirect(url_for('home'))
+        except (ValueError, TypeError):
+            # Invalid datetime format, reset login time
+            session['login_time'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
     
     # Check if admin has an active session
     if 'admin' in session:
@@ -91,15 +96,20 @@ def session_management():
             session['admin_session_id'] = secrets.token_hex(16)
         
         if 'admin_login_time' not in session:
-            session['admin_login_time'] = datetime.datetime.now()
+            session['admin_login_time'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
         
         # Check admin session timeout (24 hours)
-        admin_login_time = session.get('admin_login_time')
-        if admin_login_time and isinstance(admin_login_time, datetime.datetime):
-            if datetime.datetime.now() - admin_login_time > datetime.timedelta(hours=24):
-                session.clear()
-                flash("Your admin session has expired. Please log in again.", "warning")
-                return redirect(url_for('home'))
+        try:
+            admin_login_time_str = session.get('admin_login_time')
+            if admin_login_time_str:
+                admin_login_time = datetime.datetime.fromisoformat(admin_login_time_str)
+                if datetime.datetime.now(datetime.timezone.utc) - admin_login_time > datetime.timedelta(hours=24):
+                    session.clear()
+                    flash("Your admin session has expired. Please log in again.", "warning")
+                    return redirect(url_for('home'))
+        except (ValueError, TypeError):
+            # Invalid datetime format, reset login time
+            session['admin_login_time'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
 def run_scheduler():
     """Run the schedule loop in a separate thread."""
@@ -744,7 +754,23 @@ def sell_back_request_form():
 def submit_sell_back_request():
     username = session['username']
     product_id = request.form.get('product_id')
-    quantity = int(request.form.get('quantity', 1))
+    quantity_raw = request.form.get('quantity', '1')
+    
+    # Basic validation for required fields
+    if not product_id:
+        flash("No product selected for sell back.", "error")
+        return redirect(url_for('sell_back_request_form'))
+    
+    if not ObjectId.is_valid(product_id):
+        flash("Invalid product selected for sell back.", "error")
+        logger.warning(f"User '{username}' submitted invalid product_id for sell back: {product_id}")
+        return redirect(url_for('sell_back_request_form'))
+    
+    try:
+        quantity = int(quantity_raw)
+    except ValueError:
+        flash("Invalid quantity entered.", "error")
+        return redirect(url_for('sell_back_request_form'))
     
     try:
         # Validate product exists and has sell_back enabled
